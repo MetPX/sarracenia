@@ -2929,7 +2929,7 @@ class sr_GlobalState:
           converts one config.
         """
         component = cfg.split('/')[0]
-        base_v2 = self.user_config_dir.replace('sr3', 'sarra') + os.sep
+        base_v2 = self.user_config_dir.replace( self.appname, 'sarra') + os.sep
         base_v3 = self.user_config_dir + os.sep
         if os.path.exists(base_v2 + cfg):
             v2_config_path = base_v2 + cfg
