@@ -99,6 +99,7 @@ class S3(Transfer):
                 url = details.url
 
             # handle URIs like s3://arn:partition:service:region:account-id:resource/resource-name
+            # (encountered when using Access Points, like s3://arn:aws:s3:region:...:accesspoint/access-point-name)
             netloc = url.netloc.rsplit('@', 1)[-1]
             if netloc.startswith('arn:'):
                 # first part of the path is part of the ARN
@@ -137,10 +138,16 @@ class S3(Transfer):
         self.cwd = os.path.dirname(path)
         self.path = path.strip('/') + "/"
 
+        # when using Access Point, the AP name is already in the bucket name so remove it from the path
+        if ':accesspoint/' in self.bucket:
+            access_point_name = self.bucket.split(':accesspoint/', 1)[1]
+            if self.path.startswith(access_point_name + '/'):
+                self.path = self.path[len(access_point_name)+1 : ]
+            elif self.path == access_point_name:
+                self.path = ''
+
     def cd_forced(self, path):
-        logger.debug('sr_s3 cd %s', path)
-        self.cwd = os.path.dirname(path)
-        self.path = path.strip('/') + "/"
+        self.cd(path)
 
     def check_is_connected(self) -> bool:
         logger.debug("sr_s3 check_is_connected")
@@ -189,6 +196,7 @@ class S3(Transfer):
                 # get 403, assume the bucket exists and do not try to create it below.
                 if status_code == 403:
                     logger.warning(f"Cannot determine if bucket exists: {e}")
+                    # this response should give us the region
                     if 'x-amz-bucket-region' in e.response.get("ResponseMetadata", {}).get("HTTPHeaders", ""):
                         response = e.response
                     exists = True
