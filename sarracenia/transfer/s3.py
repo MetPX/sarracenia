@@ -99,7 +99,7 @@ class S3(Transfer):
 
             # handle Access Point ARN URLs: s3://arn:aws:s3:<region>:<account-id>:accesspoint/<access-point-name>
             netloc = url.netloc.rsplit('@', 1)[-1]
-            if netloc.startswith('arn:') and ':accesspoint/' in netloc:
+            if netloc.startswith('arn:') and ':accesspoint/' in details.url.geturl():
                 # first part of the path is the Access Point name
                 path_parts = url.path.lstrip('/').split('/', 1)
                 self.bucket = netloc + '/' + path_parts[0]
@@ -195,16 +195,16 @@ class S3(Transfer):
                 # may actually exist, and we might still be able to download files from it. If we
                 # get 403, assume the bucket exists and do not try to create it below.
                 if status_code == 403:
-                    logger.warning(f"Cannot determine if bucket exists: {e}")
+                    logger.warning(f"Cannot determine if bucket {self.bucket} exists: {e}")
                     # this response should give us the region
                     if 'x-amz-bucket-region' in e.response.get("ResponseMetadata", {}).get("HTTPHeaders", ""):
                         response = e.response
                     exists = True
                 elif status_code == 404:
-                    logger.debug(f"Bucket does not exist: {e}")
+                    logger.debug(f"Bucket {self.bucket} does not exist: {e}")
                     exists = False
                 else:
-                    logger.warning(f"Unknown error when checking if bucket exists: {e}")
+                    logger.warning(f"Unknown error when checking if bucket {self.bucket} exists: {e}")
                     logger.debug("Exception details:", exc_info=True)
                     exists = False
             
@@ -251,7 +251,7 @@ class S3(Transfer):
             local_offset=0,
             length=0, exactLength=False) -> int:
         
-        logger.debug('sr_s3 get; self.path %s', self.path)
+        logger.debug('sr_s3 get; self.bucket: %s , self.path: %s', self.bucket, self.path)
 
         file_key = self.path + remote_file
         logger.debug('get s3://%s/%s to %s', self.bucket, file_key, local_file)
