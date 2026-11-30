@@ -81,6 +81,7 @@ class S3(Transfer):
         self.sendTo = None
 
         self.bucket = None
+        self.access_point_name = None
         self.client_args = {}
 
         self.path = ""
@@ -98,16 +99,17 @@ class S3(Transfer):
             if details:
                 url = details.url
 
-            # handle URIs like s3://arn:partition:service:region:account-id:resource/resource-name
-            # (encountered when using Access Points, like s3://arn:aws:s3:region:...:accesspoint/access-point-name)
+            # handle Access Point ARN URLs: s3://arn:aws:s3:<region>:<account-id>:accesspoint/<access-point-name>
             netloc = url.netloc.rsplit('@', 1)[-1]
-            if netloc.startswith('arn:'):
-                # first part of the path is part of the ARN
+            if netloc.startswith('arn:') and ':accesspoint/' in netloc:
+                # first part of the path is the Access Point name
                 path_parts = url.path.lstrip('/').split('/', 1)
                 self.bucket = netloc + '/' + path_parts[0]
-            # normal s3://bucket-name
+                self.access_point_name = path_parts[0]
+            # normal s3://bucket-name or ARN s3://arn:aws:s3:::bucket-name
             else:
                 self.bucket = details.url.hostname
+                self.access_point_name = None
 
             if url.username != '':
                 self.client_args['aws_access_key_id'] = url.username
@@ -138,12 +140,11 @@ class S3(Transfer):
         self.cwd = os.path.dirname(path)
         self.path = path.strip('/') + "/"
 
-        # when using Access Point, the AP name is already in the bucket name so remove it from the path
-        if ':accesspoint/' in self.bucket:
-            access_point_name = self.bucket.split(':accesspoint/', 1)[1]
-            if self.path.startswith(access_point_name + '/'):
-                self.path = self.path[len(access_point_name)+1 : ]
-            elif self.path == access_point_name:
+        # when using Access Point, the AP name is already in self.bucket so remove it from the path
+        if self.access_point_name is not None:
+            if self.path.startswith(self.access_point_name + '/'):
+                self.path = self.path[len(self.access_point_name)+1 : ]
+            elif self.path == self.access_point_name:
                 self.path = ''
 
     def cd_forced(self, path):
@@ -170,6 +171,7 @@ class S3(Transfer):
         self.connected = False
         self.client = None
         self.sendTo = None
+        self.access_point_name = None
         return
 
     def connect(self) -> bool:
