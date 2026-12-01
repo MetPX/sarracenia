@@ -251,12 +251,13 @@ class S3(Transfer):
                     
                     entry = paramiko.SFTPAttributes()
 
-                    obj_metadata = self.client.head_object(Bucket=self.bucket, Key=obj['Key'])['Metadata']
-
-                    if self._Metadata_Key in obj_metadata:
-                        sr_metadata = json.loads(obj_metadata[self._Metadata_Key])
-                        entry.sr_mtime = sr_metadata['mtime']
-                        entry.sr_identity = sr_metadata['identity']
+                    # this is very slow and not needed most of the time, so it's disabled by default
+                    if getattr(self.o, 's3_get_sr3_metadata', False):
+                        obj_metadata = self.client.head_object(Bucket=self.bucket, Key=obj['Key'])['Metadata']
+                        if self._Metadata_Key in obj_metadata:
+                            sr_metadata = json.loads(obj_metadata[self._Metadata_Key])
+                            entry.sr_mtime = sr_metadata['mtime']
+                            entry.sr_identity = sr_metadata['identity']
                     
                     if 'LastModified' in obj:
                         t = obj["LastModified"].timestamp()

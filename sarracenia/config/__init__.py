@@ -130,6 +130,7 @@ default_options = {
     'runStateThreshold_slow': 0,
     'sourceFromExchange': False,
     'sourceFromMessage': False,
+    's3_get_sr3_metadata': False,
     'sundew_compat_regex_first_match_is_zero': False,
     'topicCopy': False,
     'v2compatRenameDoublePost': False,
@@ -153,7 +154,7 @@ flag_options = [ 'acceptSizeWrong', 'acceptUnmatched', 'amqp_consumer', 'baseUrl
     'logMetrics', 'logReject', 'logStdout', 'logReject', 'restore', 'messageDebugDump', 
     'mirror', 'nofsetstat', 'notify_only', 'overwrite', 'post_on_start', 'permCopy', 'persistent', 
     'queueBind', 'queueDeclare', 'randomize', 'recursive', 'realpathFilter', 'realpathPost', 
-    'reconnect', 'report', 'reset', 'retry_refilter', 'retryEmptyBeforeExit', 'save', 
+    'reconnect', 'report', 'reset', 'retry_refilter', 'retryEmptyBeforeExit', 'save', 's3_get_sr3_metadata',
     'sundew_compat_regex_first_match_is_zero', 'sourceFromExchange', 'sourceFromMessage', 
     'statehost', 'timeCopy', 'topicCopy', 'users', 'v2compatRenameDoublePost', 'wololo'
                 ]
