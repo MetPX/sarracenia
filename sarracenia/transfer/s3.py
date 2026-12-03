@@ -54,6 +54,8 @@ class S3(Transfer):
 
         logger.debug("sr_s3 __init__")
 
+        self.o.add_option('s3_get_sr3_metadata', 'flag', False)
+
         self.s3_client_config = botocore.config.Config(
                 user_agent_extra= 'Sarracenia/' + sarracenia.__version__
             )
