@@ -439,6 +439,10 @@ class Poll(FlowCB):
         #logger.debug("poll_directory %s %s" % (pdir))
         msgs = []
 
+        if self.stop_requested:
+            logger.debug("asked to stop, not polling directory")
+            return msgs
+
         # cd to that directory
         logger.debug(' cd %s', pdir)
         ok = self.cd(pdir)
@@ -589,6 +593,9 @@ class Poll(FlowCB):
             return []
 
         for destDir in self.o.path:
+
+            if self.stop_requested:
+                break
 
             currentDir = self.o.variableExpansion(destDir)
 
