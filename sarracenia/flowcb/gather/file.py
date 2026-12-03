@@ -687,11 +687,9 @@ class File(FlowCB):
         """
         pbd = self.o.post_baseDir
 
-        # Only wakeup if all previous messages were processed.
-        # wakeup() resets the message list so we need to be 100% sure that all messages are processed before re-entering the method.
         if self.primed:
             # Wakeup prior to batch logic to force the batch to be enforced.
-            # ALWAYS add noticed files by watch to self.queued_messages
+            # ALWAYS add noticed files by watch to self.queued_messages. 
             self.queued_messages.extend(self.wakeup())
 
             #logger.debug("%s run partflg=%s, sum=%s, nodupe_ttl=%s basis=%s pbd=%s" % \
@@ -700,7 +698,7 @@ class File(FlowCB):
             #logger.debug("%s realpathPost=%s follow_links=%s force_polling=%s batch=%s"  % \
             #      ( self.o.component, self.o.realpathPost, self.o.follow_symlinks, \
             #        self.o.force_polling, self.o.batch ) )
-            logger.info("%s len(self.queued_messages)=%d" % \
+            logger.debug("%s len(self.queued_messages)=%d" % \
                         ( self.o.component, len(self.queued_messages) ) )
 
             if len(self.queued_messages) > self.o.batch:
@@ -713,7 +711,7 @@ class File(FlowCB):
                 self.queued_messages = []
 
                 # Used to have a `self.o.sleep < 0` condition
-                # Removed it. Otherwise, remaining files from a batch won't get posted at the end of the batch.
+                # Removed it. Otherwise, remaining files from a batch in a watch configuration won't get posted at the end of the batch.
                 return (True, messages)
             else:
                 messages = []
@@ -721,7 +719,7 @@ class File(FlowCB):
                 return (True, messages)
 
 
-        # This portion of the code only gets executed at the start due to the `primed` varible
+        # This portion of the code only gets executed at the start due to the `primed` variable
         # being set
         messages = []
         cwd = os.getcwd()
