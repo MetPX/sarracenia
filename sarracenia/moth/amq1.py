@@ -64,6 +64,9 @@ class Amqp1ClientBase:
         else:
             self.ssl_domain = None
 
+        timeout = self.o.get('timeout', None)
+        self.__heartbeat = timeout if timeout else None
+
     @staticmethod
     def delivery_state_to_str(delivery_state):
         if delivery_state == Delivery.ACCEPTED:
@@ -102,11 +105,13 @@ class Amqp1Publisher(Amqp1ClientBase):
 
         if self.anonymous:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
-                                                 ssl_domain=self.ssl_domain, container=container)
+                                                 ssl_domain=self.ssl_domain, container=container,
+                                                 heartbeat=self.__heartbeat)
         else:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
                                                  ssl_domain=self.ssl_domain, container=container,
-                                                 user=self.username, password=self.password)
+                                                 user=self.username, password=self.password,
+                                                 heartbeat=self.__heartbeat)
         # addresses will be specified in the message
         self.sender = self.connection.create_sender(address=None, name=self.connection_name)
 
@@ -191,11 +196,13 @@ class Amqp1Receiver(MessagingHandler, Amqp1ClientBase):
 
         # TODO test anon
         if self.anonymous:
-            self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain)
+            self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain,
+                                                      heartbeat=self.__heartbeat)
         else:
             self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain,
                                                       user=self.username,
-                                                      password=self.password)
+                                                      password=self.password,
+                                                      heartbeat=self.__heartbeat)
 
         # subscriber: create receivers for each source address
         for addr in self.addresses:
@@ -268,18 +275,6 @@ class Amqp1Receiver(MessagingHandler, Amqp1ClientBase):
         if start_credit < self.prefetch:
             event.receiver.flow(self.prefetch)
         logger.debug(f"with starting credit: {start_credit}, prefetch setting: {self.prefetch}, credit now set to: {event.receiver.credit}")
-
-    def on_connection_bound(self, event):
-        """ configure idle timeout (heartbeat) to detect broken connections
-        """
-        if self.o.get('timeout', None):
-            try:
-                event.transport.idle_timeout = self.o['timeout']
-            except Exception as e:
-                logger.warning(f"failed to configure idle timeout: {e}")
-        logger.info(f"local idle timeout: %s, remote idle timeout: %s",
-                        event.transport.idle_timeout,
-                        event.transport.remote_idle_timeout)
 
     def on_connection_opened(self, event):
         logger.info(f"connection opened to {self.broker_url} {event}")
