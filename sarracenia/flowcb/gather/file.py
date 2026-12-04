@@ -688,8 +688,8 @@ class File(FlowCB):
         pbd = self.o.post_baseDir
 
         if self.primed:
-            # Wakeup prior to batch logic to force the batch to be enforced.
-            # ALWAYS add noticed files by watch to self.queued_messages. 
+            # Wakeup prior to batch logic to force batching in the worklist.
+            # ALWAYS add noticed files to self.queued_messages.
             self.queued_messages.extend(self.wakeup())
 
             #logger.debug("%s run partflg=%s, sum=%s, nodupe_ttl=%s basis=%s pbd=%s" % \
@@ -711,11 +711,10 @@ class File(FlowCB):
                 self.queued_messages = []
 
                 # Used to have a `self.o.sleep < 0` condition
-                # Removed it. Otherwise, remaining files from a batch in a watch configuration won't get posted at the end of the batch.
+                # Removed it. Otherwise, remaining files from a batch in a watch configuration won't get added to the worklist.
                 return (True, messages)
             else:
                 messages = []
-                # Only wakeup if there are no other messages to process from the gathered files
                 return (True, messages)
 
 
