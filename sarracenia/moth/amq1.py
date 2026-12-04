@@ -64,6 +64,10 @@ class Amqp1ClientBase:
         else:
             self.ssl_domain = None
 
+        # TODO: this should be replaced by a heartbeat setting, like moth_heartbeat
+        timeout = self.o.get('timeout', None)
+        self._heartbeat = timeout if timeout else None
+
     @staticmethod
     def delivery_state_to_str(delivery_state):
         if delivery_state == Delivery.ACCEPTED:
@@ -102,11 +106,13 @@ class Amqp1Publisher(Amqp1ClientBase):
 
         if self.anonymous:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
-                                                 ssl_domain=self.ssl_domain, container=container)
+                                                 ssl_domain=self.ssl_domain, container=container,
+                                                 heartbeat=self._heartbeat)
         else:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
                                                  ssl_domain=self.ssl_domain, container=container,
-                                                 user=self.username, password=self.password)
+                                                 user=self.username, password=self.password,
+                                                 heartbeat=self._heartbeat)
         # addresses will be specified in the message
         self.sender = self.connection.create_sender(address=None, name=self.connection_name)
 
@@ -191,11 +197,13 @@ class Amqp1Receiver(MessagingHandler, Amqp1ClientBase):
 
         # TODO test anon
         if self.anonymous:
-            self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain)
+            self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain,
+                                                      heartbeat=self._heartbeat)
         else:
             self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain,
                                                       user=self.username,
-                                                      password=self.password)
+                                                      password=self.password,
+                                                      heartbeat=self._heartbeat)
 
         # subscriber: create receivers for each source address
         for addr in self.addresses:
@@ -300,6 +308,8 @@ class Amqp1Receiver(MessagingHandler, Amqp1ClientBase):
         """
         if self.connection is None:
             logger.debug("no connection")
+            return False
+        elif not self.__connected:
             return False
         else:
             state = self.connection.state
@@ -529,6 +539,10 @@ class AMQ1(Moth):
                 logger.critical( f"too soon to connect again to {str(broker)} will try in: {self.next_connect_time-start:.2f} seconds" )
                 self.next_message=start+5
             return
+
+        if self.client is not None:
+            logger.warning("re-connecting while old client still exists... closing first")
+            self.close()
 
         if broker.url.hostname:
             broker_url = broker.url.hostname
@@ -853,26 +867,37 @@ class AMQ1(Moth):
             logger.debug("Exception details:", exc_info=True)
             return False
 
-
-
     def __is_connected(self):
         return self.client and self.client.is_connected()
 
     def close(self) -> None:
         if self.client:
-            self.client.close()
+            try:
+                self.client.close()
+            except Exception as e:
+                logger.warning(f"exception when closing client: {e}")
             self.client = None
         if self.reactor:
-            self.reactor.stop()
-            logger.debug("stopped reactor")
+            try:
+                self.reactor.stop()
+                logger.debug("stopped reactor")
+            except Exception as e:
+                logger.warning(f"exception when stopping reactor: {e}")
             self.reactor = None
         if self.client_thread:
             # wait for thread to shut itself down
             logger.debug("waiting for thread to terminate")
-            self.client_thread.join()
-            logger.debug("thread terminated")
+            try:
+                self.client_thread.join(timeout=self.o.get('timeout', 60))
+                if self.client_thread.is_alive():
+                    # FIXME: what to do if the thread doesn't stop?
+                    logger.warning("client thread did not terminate!")
+                else:
+                    logger.debug("thread terminated")
+            except Exception as e:
+                logger.warning(f"exception when joining thread: {e}")
             self.client_thread = None
-        # FIXME metrics stuff
+        # TODO metrics stuff
         self.broker = None
 
     def getCleanUp(self) -> None:
