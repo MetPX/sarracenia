@@ -65,7 +65,7 @@ class Amqp1ClientBase:
             self.ssl_domain = None
 
         timeout = self.o.get('timeout', None)
-        self.__heartbeat = timeout if timeout else None
+        self._heartbeat = timeout if timeout else None
 
     @staticmethod
     def delivery_state_to_str(delivery_state):
@@ -106,12 +106,12 @@ class Amqp1Publisher(Amqp1ClientBase):
         if self.anonymous:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
                                                  ssl_domain=self.ssl_domain, container=container,
-                                                 heartbeat=self.__heartbeat)
+                                                 heartbeat=self._heartbeat)
         else:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
                                                  ssl_domain=self.ssl_domain, container=container,
                                                  user=self.username, password=self.password,
-                                                 heartbeat=self.__heartbeat)
+                                                 heartbeat=self._heartbeat)
         # addresses will be specified in the message
         self.sender = self.connection.create_sender(address=None, name=self.connection_name)
 
@@ -197,12 +197,12 @@ class Amqp1Receiver(MessagingHandler, Amqp1ClientBase):
         # TODO test anon
         if self.anonymous:
             self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain,
-                                                      heartbeat=self.__heartbeat)
+                                                      heartbeat=self._heartbeat)
         else:
             self.connection = event.container.connect(self.broker_url, ssl_domain=self.ssl_domain,
                                                       user=self.username,
                                                       password=self.password,
-                                                      heartbeat=self.__heartbeat)
+                                                      heartbeat=self._heartbeat)
 
         # subscriber: create receivers for each source address
         for addr in self.addresses:
