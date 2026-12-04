@@ -590,7 +590,7 @@ class Flow:
             if (self.o.component == 'poll') or self.have_vip:
 
                 if ( self.o.messageRateMax > 0 ) and (current_rate > 0.8*self.o.messageRateMax ):
-                    logger.debug('current_rate (%.2f) vs. messageRateMax(%.2f)) ', current_rate, self.o.messageRateMax)
+                    logger.debug('current_rate (%.2f) vs. messageRateMax(%.2f) ', current_rate, self.o.messageRateMax)
 
                 if not stopping:
                     self.gather()
@@ -668,42 +668,35 @@ class Flow:
                                                 self.o.messageRateMin):
                 logger.warning("receiving below minimum message rate")
 
-            if (self.o.messageRateMax > 0) and (current_rate >=
-                                                self.o.messageRateMax):
-                stime = 1 + 2 * ((current_rate - self.o.messageRateMax) /
-                                 self.o.messageRateMax)
-                logger.info(
-                    "current_rate/2 (%.2f) above messageRateMax(%.2f): throttling"
-                    % (current_rate, self.o.messageRateMax))
+            if (self.o.messageRateMax > 0) and (current_rate >= self.o.messageRateMax):
+                stime = 1 + 2 * ((current_rate - self.o.messageRateMax) / self.o.messageRateMax)
+                logger.info("current_rate (%.2f) /2  above messageRateMax(%.2f): throttling (stime=%.2f)"
+                    % (current_rate, self.o.messageRateMax, stime))
             else:
-                logger.debug(' not throttling: limit: %s ', self.o.messageRateMax)
+                logger.debug('not throttling: messageRateMax=%.2f current_rate=%.2f', self.o.messageRateMax, current_rate)
                 stime = 0
 
             if (current_sleep > 0):
-                if elapsed < current_sleep:
+                if elapsed < current_sleep+stime:
                     stime += current_sleep - elapsed
                 else:
                     logger.debug('worked too long to sleep!')
                     last_time = now
                     continue
 
-            if not self._stop_requested and (stime > 0):
+            while not self._stop_requested and (stime > 0):
                 # dividing into small sleeps so exit processing happens faster
                 # bug #595, still relatively low cpu usage in increment sized chunks.
-                while (stime > 0):
-                    increment = min(5, stime)
-                    logger.debug('sleeping for %.2fs (stime=%.2fs)', increment, stime)
-                    time.sleep(increment)
-                    if self._stop_requested:
-                        break
-                    else:
-                        stime -= increment
-                    # Run housekeeping during long sleeps
-                    now_for_hk = nowflt()
-                    if now_for_hk > next_housekeeping:
-                        next_housekeeping = self._runHousekeeping(now_for_hk)
+                increment = min(5, stime)
+                logger.debug('sleeping for %.2fs (stime=%.2fs)', increment, stime)
+                time.sleep(increment)
+                stime -= increment
+                # Run housekeeping during long sleeps
+                now_for_hk = nowflt()
+                if now_for_hk > next_housekeeping:
+                    next_housekeeping = self._runHousekeeping(now_for_hk)
 
-                last_time = nowflt()
+            last_time = nowflt()
 
 
     def sundew_getDestInfos(self, msg, currentFileOption, filename):
