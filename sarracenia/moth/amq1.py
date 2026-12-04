@@ -64,6 +64,7 @@ class Amqp1ClientBase:
         else:
             self.ssl_domain = None
 
+        # TODO: this should be replaced by a heartbeat setting, like moth_heartbeat
         timeout = self.o.get('timeout', None)
         self._heartbeat = timeout if timeout else None
 
@@ -887,9 +888,12 @@ class AMQ1(Moth):
             # wait for thread to shut itself down
             logger.debug("waiting for thread to terminate")
             try:
-                # FIXME: what to do if the thread doesn't stop?
                 self.client_thread.join(timeout=self.o.get('timeout', 60))
-                logger.debug("thread terminated")
+                if self.client_thread.is_alive():
+                    # FIXME: what to do if the thread doesn't stop?
+                    logger.warning("client thread did not terminate!")
+                else:
+                    logger.debug("thread terminated")
             except Exception as e:
                 logger.warning(f"exception when joining thread: {e}")
             self.client_thread = None
