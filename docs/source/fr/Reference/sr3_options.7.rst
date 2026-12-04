@@ -2256,6 +2256,14 @@ Il est désactivé par défaut car les messages malveillants peuvent déformer l
 origine. À utiliser uniquement avec des flux de données fiables et organisés de manière responsable.
 
 
+s3_get_sr3_metadata <flag> (défaut: off)
+----------------------------------------
+
+Lorsque sr3 téléverse des données vers un compartiment S3, il associe des métadonnées (mtime et identity)
+à l'objet. Ces métadonnées peuvent être récupérées lors de l'interrogation (« polling ») d'un bucket S3,
+mais cela ralentit considérablement cette opération. Activez cette option si vous interrogez un bucket
+dans lequel les données ont été initialement téléversées par sr3.
+
 subtopic <modèle  amqp> (défaut: #)
 -----------------------------------
 

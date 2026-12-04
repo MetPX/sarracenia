@@ -2278,6 +2278,13 @@ origin. To be used only with flows of responsibly curated, trustable
 message flows.
 
 
+s3_get_sr3_metadata <flag> (default: off)
+-----------------------------------------
+
+When sr3 uploads data to an S3 bucket, it stores metadata (mtime and identity) with the Object.
+This metadata can be retrieved when polling an S3 bucket, but it makes polling significantly
+slower. Enable this option if you are polling a bucket where data was originally uploaded
+by sr3.
 
 
 subtopic <amqp pattern> (default: #)
