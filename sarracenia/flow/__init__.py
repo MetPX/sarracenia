@@ -684,23 +684,19 @@ class Flow:
                     last_time = now
                     continue
 
-            if not self._stop_requested and (stime > 0):
+            while not self._stop_requested and (stime > 0):
                 # dividing into small sleeps so exit processing happens faster
                 # bug #595, still relatively low cpu usage in increment sized chunks.
-                while (stime > 0):
-                    increment = min(5, stime)
-                    logger.debug('sleeping for %.2fs (stime=%.2fs)', increment, stime)
-                    time.sleep(increment)
-                    if self._stop_requested:
-                        break
-                    else:
-                        stime -= increment
-                    # Run housekeeping during long sleeps
-                    now_for_hk = nowflt()
-                    if now_for_hk > next_housekeeping:
-                        next_housekeeping = self._runHousekeeping(now_for_hk)
+                increment = min(5, stime)
+                logger.debug('sleeping for %.2fs (stime=%.2fs)', increment, stime)
+                time.sleep(increment)
+                stime -= increment
+                # Run housekeeping during long sleeps
+                now_for_hk = nowflt()
+                if now_for_hk > next_housekeeping:
+                    next_housekeeping = self._runHousekeeping(now_for_hk)
 
-                last_time = nowflt()
+            last_time = nowflt()
 
 
     def sundew_getDestInfos(self, msg, currentFileOption, filename):
