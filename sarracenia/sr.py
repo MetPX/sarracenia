@@ -1869,7 +1869,8 @@ class sr_GlobalState:
                         continue
 
                     print(f"deleting: {f} is: {q['name']} @ {broker.url.hostname}")
-                    odict = o.dictify()
+                    # dictify() returns the live __dict__; update a copy so o is unchanged.
+                    odict = dict(o.dictify())
                     odict.update({
                             'broker': broker,
                             'dry_run': self.options.dry_run,
