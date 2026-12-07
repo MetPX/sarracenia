@@ -27,18 +27,20 @@ class PClean(FlowCB):
         self.test_extension_list = ['.slink', '.hlink', '.moved']
         self.ext_key = 'pclean_ext'
         self.ext_count = 0
+        # no hardlink support, so hlinks cannot be searched for here.
         self.all_fxx_dirs = [
-            '',  # sarra f20
-            'downloaded_by_sub_amqp',  # subscribe amqp f30
-            'downloaded_by_sub_rabbitmqtt',  # subscribe mqtt f30
-            # f40 is watch... no file
-            'sent_by_tsource2send',  # sender f50
-            'downloaded_by_sub_u',  # subscribe sub_u f60
-            'downloaded_by_sub_cp',  # subscribe sub_cp f61
-            'posted_by_shim',  # shim f63
-            'posted_by_srpost_test2',  # subscribe ftp_f70
-            'recd_by_srpoll_test1'
-        ]  # subscribe q_f71
+            '',  # (w)ritten by: sarra f20
+            'sent_by_tsource2send',  # w: sender f50, (r)read by: post2_f61 
+            'posted_by_shim',  # w: shim f63, 
+            'posted_by_srpost_test2',  # w: subscribe ftp_f70
+        ]  
+        self.all_fxx_hlink_dirs = [
+            'downloaded_by_sub_amqp',  # (w)ritten by: subscribe amqp f30, (r)ead: watch/f50, poll/f62  
+            'downloaded_by_sub_rabbitmqtt',  # w: subscribe mqtt f30
+            'downloaded_by_sub_u',  # w: subscribe sub_u f60
+            'downloaded_by_sub_cp',  # w: subscribe sub_cp f61
+            'recd_by_srpoll_test1' # w: subscribe q_f71
+        ]
 
     def build_path_dict(self, fxx_dirs, relpath, ext=''):
         """ This build paths necessary to pclean tests

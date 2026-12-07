@@ -40,26 +40,42 @@ class PClean_F90(PClean):
             result = True
             f20_path = '/' + msg['relPath'].replace(
                 f"{self.all_fxx_dirs[1]}/", self.all_fxx_dirs[0])
-            path_dict = self.build_path_dict(self.all_fxx_dirs[2:],
-                                             '/' + msg['relPath'])
+            path_dict = self.build_path_dict(self.all_fxx_dirs[1:], '/' + msg['relPath'])
             ext = self.get_extension('/' + msg['relPath'])
-            logger.info(f"looking at: {msg['relPath']}")
+            lag = nowflt() - timestr2flt(msg['pubTime'])
+            logger.info(f"looking at: {msg['relPath']}, lag:{lag}, ext:{ext}")
             logger.info(f'path_dict: {path_dict}')
-
-            for fxx_dir, path in path_dict.items():
-                # f90 test
+            # check a few more directories for hardlinks.
+            path_hlink_dict = self.build_path_dict(self.all_fxx_hlink_dirs, '/' + msg['relPath'])
+            logger.info(f'path_hlink_dict: {path_dict}')
+            for fxx_dir, path in path_hlink_dict.items():
                 logger.info(f'for looping: {path}')
                 if not (os.path.isfile(path) or os.path.islink(path)):
-                    # propagation check to all path except f20 which is the origin
                     err_msg = "file not in folder {} with {:.3f}s elapsed"
-                    lag = nowflt() - timestr2flt(msg['pubTime'])
                     logger.error(err_msg.format(fxx_dir, lag))
                     logger.debug(f"file missing={path}")
                     result = False
                     worklist.failed.append(msg)
                     break
-                elif ext not in self.test_extension_list and not filecmp.cmp(
-                        f20_path, path):
+
+            if not result:
+                logger.info('Propagation not complete. Queued {msg["relPath"]} for retry.')
+                continue
+
+            for fxx_dir, path in path_dict.items():
+                # f90 test
+                if os.path.isdir(path):
+                    continue
+                logger.info(f'for non hlink looping: {path}')
+                if ext not in ['.hlink'] and not (os.path.isfile(path) or os.path.islink(path)):
+                    # propagation check to all path except f20 which is the origin
+                    err_msg = "file not in folder {} with {:.3f}s elapsed"
+                    logger.error(err_msg.format(fxx_dir, lag))
+                    logger.debug(f"file missing={path}")
+                    result = False
+                    worklist.failed.append(msg)
+                    break
+                elif ext not in self.test_extension_list and not filecmp.cmp( f20_path, path):
                     # file differ check: f20 against others
                     logger.error(
                         f"skipping, file differs from f20 file: {path}")
@@ -77,8 +93,9 @@ class PClean_F90(PClean):
                     else:
                         logger.info(f"diffs found:\n{''.join(diff)}")
 
+
             if not result:
-                logger.info('queued for retry because propagation not done yet.')
+                logger.info('Propagation not complete. Queued {msg["relPath"]} for retry.')
                 continue
 
             if ext not in self.test_extension_list:
