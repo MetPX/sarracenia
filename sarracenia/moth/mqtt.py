@@ -137,6 +137,8 @@ class MQTT(Moth):
         self.next_message=0
         self.next_connect_failures = 0
 
+        self.pending_subs = set()
+
         if 'qos' not in self.o:
             self.o['qos'] = 1
         elif type(self.o['qos']) is not int:
@@ -188,7 +190,6 @@ class MQTT(Moth):
 
             self.subscribe_mutex = threading.Lock()
             self.subscribe_mutex.acquire()
-            self.subscribe_in_progress = 0
             self.subscribe_mutex.release()
 
             self.rx_msg_q = queue_mod.Queue()
@@ -207,10 +208,13 @@ class MQTT(Moth):
                     f"messages were published: mids={userdata.pending_publishes}" )
             else:
                 logger.info( f"clean. no published messages lost.")
+        userdata.pending_subs.clear()
 
     def __sub_on_connect(client, userdata, flags, reason_code, properties=None):
 
         userdata.connect_in_progress = False
+        # Start the pending subscriptions fresh on a connection attempt
+        userdata.pending_subs.clear()
 
         if reason_code != 0 :
             logger.error( f"failed to establish connection: {reason_code}")
@@ -231,15 +235,23 @@ class MQTT(Moth):
 
         for binding_dict in s['bindings']:
             (res, mid) = client.subscribe(binding_dict['topic'], queue['qos'])
-            userdata.subscribe_in_progress += 1
-            logger.info( f"request to subscribe to: {binding_dict['topic']}, mid={mid} "
-                    f"qos={queue['qos']} sent: {paho.mqtt.client.error_string(res)}" )
+            # See https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html#paho.mqtt.client.Client.subscribe for more details
+            if res == paho.mqtt.client.MQTT_ERR_SUCCESS:
+                userdata.pending_subs.add(mid)
+                logger.info( f"request to subscribe to: {binding_dict['topic']}, mid={mid} "
+                        f"qos={queue['qos']} sent: {paho.mqtt.client.error_string(res)}" )
+            else:
+                logger.error(f"Connection could not be established during subscribe attempt. Return code from broker: {res}. Attempted topic: {binding_dict['topic']}.")
 
         for binding_dict in s['bindings_to_remove']:
             (res, mid) = client.unsubscribe(binding_dict['topic'])
-            userdata.subscribe_in_progress += 1
-            logger.info( f"request to unsubscribe from: {binding_dict['topic']}, mid={mid} " \
-                    f"sent: {paho.mqtt.client.error_string(res)}" )
+            # See https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html#paho.mqtt.client.Client.unsubscribe for more details
+            if res == paho.mqtt.client.MQTT_ERR_SUCCESS:
+                userdata.pending_subs.add(mid)
+                logger.info( f"request to unsubscribe from: {binding_dict['topic']}, mid={mid} " \
+                        f"sent: {paho.mqtt.client.error_string(res)}" )
+            else:
+                logger.error(f"Connection could not be established during unsubscribe attempt. Return code from broker: {res}. Affected topic: {binding_dict['topic']} ")
 
         userdata.subscribe_mutex.release()
         userdata.metricsConnect()
@@ -249,7 +261,6 @@ class MQTT(Moth):
 
         for sub_result in reason_codes:
             # whatever the response, no reason to wait any longer. request is answered.
-            userdata.subscribe_in_progress -= 1
             if sub_result == 1:
                 userdata.subscribe_mutex.acquire()
                 logger.info( f"client: {client._client_id} subscribe "
@@ -261,10 +272,10 @@ class MQTT(Moth):
             else:
                 logger.warning(  f"client: {client._client_id} subscribe "
                          f"unsure mid={mid} reason_codes={reason_codes}" )
+            userdata.pending_subs.discard(mid)
 
     def __sub_on_unsubscribe(client, userdata, mid, reason_codes, properties):
         for sub_result in reason_codes:
-            userdata.subscribe_in_progress -= 1
             if sub_result == 1:
                 userdata.subscribe_mutex.acquire()
                 logger.info( f"client: {client._client_id} unsubscribe "
@@ -276,6 +287,7 @@ class MQTT(Moth):
             else:
                 logger.warning(  f"client: {client._client_id} unsubscribe "
                          f"unsure mid={mid} reason_codes={reason_codes}" )
+            userdata.pending_subs.discard(mid)
 
 
     def __pub_on_disconnect(client, userdata, mid, reason_code, properties=None):
@@ -435,20 +447,21 @@ class MQTT(Moth):
                     try:
                         self.client.loop_stop()
                         self.client.disconnect()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.error("Failed to stop or disconnect previous MQTT client.")
+                        logger.debug('Exception details: ', exc_info=True)
                 self.client = self.__clientSetup(cid)
                 self.client.connect( broker.url.hostname, port=self.__sslClientSetup(), \
                        clean_start=False, properties=props )
                 self.client.enable_logger(logger)
                 self.client.loop_start()
                 ebo=1
-                while (self.connect_in_progress) or (self.subscribe_in_progress > 0):
-                     logger.info( f"waiting for subscription to be set up. (ebo={ebo})")
-                     time.sleep(0.1*ebo)
+                while ( self.connect_in_progress ) or ( self.pending_subs ):
+                     logger.info( f"Waiting for subscription to be set up. (ebo={ebo}). Remaining subscriptions : {self.pending_subs}. Connection in progress? {self.connect_in_progress}")
+                     time.sleep(ebo)
                      if self._stop_requested:
                           break
-                     if ebo < 512 :
+                     if ebo < 64 :
                         ebo *= 2
 
             else: # either 'declare' or 'foreground'
@@ -459,17 +472,18 @@ class MQTT(Moth):
 
                 for i in range(1,session_mxi ):
                     icid = queue['name'] + "_i%02d" %  i
-                    logger.info( f"declare session for instances {icid}" )
+                    logger.info( f"Declare session for instances {icid}" )
                     self.client = self.__clientSetup(icid)
                     self.client.on_connect = MQTT.__sub_on_connect
                     self.client.connect( broker.url.hostname, port=self.__sslClientSetup(self.client), \
                        clean_start=False, properties=props )
-                    while (self.connect_in_progress) or (self.subscribe_in_progress > 0):
-                        logger.info( f"waiting ({ebo} seconds) for broker to confirm subscription is set up.")
-                        logger.info( f"for {icid} connect_in_progress={self.connect_in_progress} subscribe_in_progress={self.subscribe_in_progress}" )
+                    while ( self.connect_in_progress ) or ( self.pending_subs ):
+                        logger.info( f"Waiting ({ebo} seconds) for broker to confirm subscription is set up.")
+                        logger.info( f"For {icid} connect_in_progress={self.connect_in_progress}. Remaining subscriptions : {self.pending_subs}" )
                         if self._stop_requested:
                             return
-                        if ebo < 60: ebo *= 2
+                        if ebo < 64:
+                            ebo *= 2
                         self.client.loop(ebo)
                     self.client.disconnect()
                     self.client.loop_stop()
@@ -544,10 +558,10 @@ class MQTT(Moth):
             ebo=1
             while self.connect_in_progress:
                  logger.info( f"waiting for connection to {self.o['broker']} ebo={ebo}")
-                 time.sleep(0.1*ebo)
+                 time.sleep(ebo)
                  if self._stop_requested:
                       break
-                 if ebo < 512:
+                 if ebo < 64:
                       ebo *= 2
                 
             if not self.connect_in_progress:
@@ -844,7 +858,7 @@ class MQTT(Moth):
     def close(self):
         logger.info('closing')
         if hasattr(self,'client') and self.client.is_connected():
-            if self.is_subscriber and self.subscribe_in_progress:
+            if self.is_subscriber:
                 time.sleep(0.1)
 
             if hasattr(self, 'pending_publishes'):
