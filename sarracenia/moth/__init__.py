@@ -30,9 +30,7 @@ __default_options = {
     },
     'messageAgeMax': 0,
     'topicPrefix': ['v03'],
-    'tlsRigour': 'normal',
-    'sleep': 0.1,
-    'sleepMax': 10.0,
+    'tlsRigour': 'normal'
 }
 
 def default_options() -> dict:
@@ -360,33 +358,6 @@ class Moth():
                             level=getattr(logging, self.o['logLevel'].upper()))
         logger.debug(' Maximum interval exponential back off of connecting to broker: %s ', eboIntervalMaximum)
 
-        # For protocols where messages are pushed to clients (everything but AMQP 0.9.1 basic_get polling),
-        # configure a timeout used for blocking operations using the sleep and sleepMax options.
-
-        # In polls, a large timeout (relative to scheduled_interval) could interfere with scheduling, so keep it small
-        if 'component' in self.o and self.o['component'] == 'poll':
-            # when scheduled_interval is known, maximum drain_timeout is whichever is lower:
-            # sleepMax option or scheduled_interval/2
-            if 'scheduled_interval' in self.o and self.o['scheduled_interval']:
-                try:
-                    sched_int = float(self.o['scheduled_interval'])
-                    self._max_sleep = min(sched_int/2 , self.o['sleepMax'])
-                except Exception:
-                    logger.debug("invalid scheduled_interval: %s", self.o['scheduled_interval'])
-                    self._max_sleep = self.o['sleep']
-            # if scheduled_interval is not known, use a small timeout and let Flow code handle sleeping/timing
-            else:
-                logger.debug("scheduled_interval is not in use, using sleep %.2f for blocking timeout", self.o['sleep'])
-                self._max_sleep = self.o['sleep']
-
-            # polls are usually not in spamming mode
-            self._min_sleep = self.o['sleep']
-        else:
-            self._max_sleep = self.o['sleepMax']
-            # using *2 because when Flow loop is in "spamming" mode, it increases the stime before sleeping
-            self._min_sleep = self.o['sleep'] * 2 if self.o['sleep'] > 0 else 0.1
-        self._drain_timeout = self._min_sleep
-
     def ack(self, message: sarracenia.Message ) -> bool:
         """
           tell broker that a given message has been received.
@@ -396,9 +367,12 @@ class Moth():
         """
         logger.error("ack unimplemented")
 
-    def getNewMessage(self) -> sarracenia.Message:
+    def getNewMessage(self, wait_time=0.1) -> sarracenia.Message:
         """
-        If there is one new message available, return it. Otherwise return None. Do not block.
+        If there is one new message available, return it. Otherwise return None. Block for at most ``wait_time``.
+
+        Args:
+            wait_time (float): maximum time in seconds to wait for a new message.
 
         side effects:
             metrics.
@@ -409,14 +383,15 @@ class Moth():
         logger.error("getNewMessage unimplemented")
         return None
 
-    def newMessages(self) -> list:
+    def newMessages(self, wait_time=0.1) -> list:
         """
         If there are new messages available from the broker, return them, otherwise return None.
+        When message(s) are available, this routine returns immediately with a list of messages.
+        When no messages are available, this will wait for at most ``wait_time`` before returning None if there
+            are still no messages available.
 
-        On Success, this routine returns immediately (non-blocking) with either None, or a list of messages.
-
-        On failure, this routine blocks, and loops reconnecting to broker, until interaction with broker is successful.
-        
+        Args:
+            wait_time (float): maximum time in seconds to wait for a new message.
         """
         logger.error("NewMessages unimplemented")
         return []

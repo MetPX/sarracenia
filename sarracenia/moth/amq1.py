@@ -627,19 +627,23 @@ class AMQ1(Moth):
 
         self.connect(self.o['broker'], addresses=[])
 
-    def newMessages(self) -> list:
+    def newMessages(self, wait_time=0.1) -> list:
+        """ Args:
+                wait_time (float): (currently ignored)
+        """
 
         if not self.is_subscriber:  #build_consumer
             logger.error("getting from a publisher")
             return []
 
         ml = []
-        m = self.getNewMessage()
+        m = self.getNewMessage(wait_time=wait_time)
         if m is not None:
             fetched = 1
             ml.append(m)
             while fetched < self.o['batch']:
-                m = self.getNewMessage()
+                # same as AMQP 0.9.1, if we already have some messages, don't wait a long time to get a full batch
+                m = self.getNewMessage(wait_time=0.01)
                 if m is None:
                     break
                 ml.append(m)
@@ -647,8 +651,10 @@ class AMQ1(Moth):
 
         return ml
 
-    def getNewMessage(self) -> sarracenia.Message:
+    def getNewMessage(self, wait_time=0.1) -> sarracenia.Message:
         """ Mostly a copy of moth.amqp.AMQP's getNewMessage.
+            Args:
+                wait_time (float): (currently ignored)
         """
 
         if not self.is_subscriber:  #build_consumer

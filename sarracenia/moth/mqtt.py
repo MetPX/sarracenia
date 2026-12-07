@@ -671,10 +671,14 @@ class MQTT(Moth):
            logger.error( f"message acknowledged and discarded: {message}" )
            return None
 
-    def newMessages(self) -> list:
-        """
-           return up to batch new messages from the thread-safe queue.
-           Raw MQTT messages are decoded here on the main thread.
+    def newMessages(self, wait_time=0.1) -> list:
+        """ Args:
+                wait_time (float): (currently ignored)
+            FIXME: (RS) I'm not really sure why this doesn't call getNewMessage, it's fetching
+            one message at a time from the queue, the code is duplicated but this version doesn't
+            set the subscription_index in the message.
+            return up to batch new messages from the thread-safe queue.
+            Raw MQTT messages are decoded here on the main thread.
         """
 
         if not self.connected:
@@ -697,7 +701,10 @@ class MQTT(Moth):
 
         return mqttml
 
-    def getNewMessage(self) -> sarracenia.Message:
+    def getNewMessage(self, wait_time=0.1) -> sarracenia.Message:
+        """ Args:
+                wait_time (float): (currently ignored)
+        """
 
         if not self.connected:
             self.getSetup()
