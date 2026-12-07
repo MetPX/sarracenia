@@ -392,6 +392,62 @@ def test_one_config_applies_component_default_inc(monkeypatch):
     finally:
         _remove_config_tree(tmp_path, "poll")
 # =========================================================================== #
+# ========= Unit tests for sarracenia.sr.cleanup() leaving options alone ===== #
+# =========================================================================== #
+
+def test_cleanup_does_not_modify_options(tmp_path, monkeypatch):
+    """cleanup() builds a dict for Moth.subFactory from o.dictify(), which
+       returns o.__dict__. Overrides must not be written back into o.
+    """
+    class Opts:
+        def dictify(self):
+            return self.__dict__
+
+        def finalize(self):
+            pass
+
+    broker = SimpleNamespace(url=SimpleNamespace(hostname='h'))
+    o = Opts()
+    o.broker = 'amqp://u@h/'
+    o.credentials = Mock()
+    o.credentials.get = Mock(return_value=(True, broker))
+    o.subscriptions = [{'queue': {'name': 'q_u.test', 'tlsRigour': 'normal'}, 'orig': True}]
+    o.publishers = []
+    o.tlsRigour = 'normal'
+    orig_subscriptions = o.subscriptions
+    orig_credentials = o.credentials
+
+    qdc = Mock()
+    seen = {}
+    def fake_subFactory(d):
+        seen.update(d)
+        return qdc
+    monkeypatch.setattr(sarracenia.moth.Moth, 'subFactory', fake_subFactory)
+
+    sr = object.__new__(sarracenia.sr.sr_GlobalState)
+    sr.leftovers = []
+    sr._action_all_configs = False
+    sr.validate_dangerWillRobinson = Mock(return_value=True)
+    sr.filtered_configurations = ['cpost/t']
+    sr.please_stop = False
+    sr.options = SimpleNamespace(dry_run=False)
+    sr.brokers = {}
+    sr.status_active = ['run', 'part']
+    sr.configs = {'cpost': {'t': {'status': 'stop', 'options': o}}}
+    sr._set_state_dir = Mock(return_value=str(tmp_path))
+
+    assert sr.cleanup()
+
+    assert seen['broker'] is broker
+    assert seen['subscriptions'] == [orig_subscriptions[0]]
+    assert o.broker == 'amqp://u@h/'
+    assert o.subscriptions is orig_subscriptions
+    assert 'subscription_index' not in o.__dict__
+    assert 'exchangeDeclare' not in o.__dict__
+    assert 'message_strategy' not in o.__dict__
+    assert o.credentials is orig_credentials
+
+# =========================================================================== #
 # ============================== End of Tests =============================== #
 # =========================================================================== #
         
