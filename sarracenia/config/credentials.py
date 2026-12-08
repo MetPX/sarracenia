@@ -223,7 +223,6 @@ class CredentialDB:
             Unused_logger: logger argument no longer used... left there for API compat with old calls.
         """
         self.credentials = {}
-        self.pwre = re.compile(':[^/:]*@')
 
         logger.debug("__init__")
 
@@ -384,7 +383,6 @@ class CredentialDB:
         Args:
             line (str): line to be parsed.
         """
-        #logger.debug("parse %s" % self.pwre.sub(':<secret!>@', line, count=1) )
 
         try:
             sline = line.strip()
