@@ -25,6 +25,11 @@ class PClean_F92(PClean):
 
         outgoing = []
 
+        #print( f" {self.all_fxx_dirs=}  {self.all_fxx_hlink_dirs=} " )
+        #fxx_dirs = self.all_fxx_dirs[1:2] + self.all_fxx_dirs[6:]
+        fxx_dirs = [ self.all_fxx_hlink_dirs[0] ] + self.all_fxx_dirs[2:] +  [ self.all_fxx_hlink_dirs[4] ] 
+        #print( f" {fxx_dirs=} "  )
+
         for msg in worklist.incoming:
             result = True
             ext = self.get_extension('/' + msg['relPath'])
@@ -41,7 +46,8 @@ class PClean_F92(PClean):
                     logger.error(f"could not unlink 1 in {f20_path}: {err}")
                     logger.debug("Exception details:", exc_info=True)
                     result = False
-                fxx_dirs = self.all_fxx_dirs[1:2] + self.all_fxx_dirs[6:]
+
+                
                 path_dict = self.build_path_dict(fxx_dirs,
                                                  '/' + msg['relPath'])
                 for fxx_dir, path in path_dict.items():
@@ -64,3 +70,17 @@ class PClean_F92(PClean):
         worklist.incoming = outgoing
         logger.info(f"len(worklist.incoming) = {len(worklist.incoming)}")
         logger.info(f"len(worklist.rejected) = {len(worklist.rejected)}")
+
+
+
+if __name__ == '__main__':
+    import types
+    k=PClean_F92([]);
+    worklist = types.SimpleNamespace()
+    worklist.ok = []
+    worklist.incoming = []
+    worklist.failed = []
+    worklist.rejected = []
+  
+    k.after_accept(worklist)
+

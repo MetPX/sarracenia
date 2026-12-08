@@ -56,7 +56,7 @@ class PClean(FlowCB):
         results = {}
         for fxx_dir in fxx_dirs:
             results[f"{fxx_dir}{ext}"] = relpath.replace(
-                self.all_fxx_dirs[1], fxx_dir)
+                self.all_fxx_hlink_dirs[0], fxx_dir)
         return results
 
     def get_extension(self, relpath):
