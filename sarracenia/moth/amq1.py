@@ -104,15 +104,14 @@ class Amqp1Publisher(Amqp1ClientBase):
         container = Container()
         container.container_id = self.connection_name
 
+        # TODO: add heartbeat below when doing #1411
         if self.anonymous:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
-                                                 ssl_domain=self.ssl_domain, container=container,
-                                                 heartbeat=self._heartbeat)
+                                                 ssl_domain=self.ssl_domain, container=container)
         else:
             self.connection = BlockingConnection(url=self.broker_url, timeout=self.timeout,
                                                  ssl_domain=self.ssl_domain, container=container,
-                                                 user=self.username, password=self.password,
-                                                 heartbeat=self._heartbeat)
+                                                 user=self.username, password=self.password)
         # addresses will be specified in the message
         self.sender = self.connection.create_sender(address=None, name=self.connection_name)
 
