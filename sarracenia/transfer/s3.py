@@ -54,6 +54,8 @@ class S3(Transfer):
 
         logger.debug("sr_s3 __init__")
 
+        self.o.add_option('s3_get_sr3_metadata', 'flag', False)
+
         self.s3_client_config = botocore.config.Config(
                 user_agent_extra= 'Sarracenia/' + sarracenia.__version__
             )
@@ -79,6 +81,7 @@ class S3(Transfer):
         self.sendTo = None
 
         self.bucket = None
+        self.access_point_name = None
         self.client_args = {}
 
         self.path = ""
@@ -96,7 +99,17 @@ class S3(Transfer):
             if details:
                 url = details.url
 
-            self.bucket = details.url.hostname
+            # handle Access Point ARN URLs: s3://arn:aws:s3:<region>:<account-id>:accesspoint/<access-point-name>
+            netloc = url.netloc.rsplit('@', 1)[-1]
+            if netloc.startswith('arn:') and ':accesspoint/' in details.url.geturl():
+                # first part of the path is the Access Point name
+                path_parts = url.path.lstrip('/').split('/', 1)
+                self.bucket = netloc + '/' + path_parts[0]
+                self.access_point_name = path_parts[0]
+            # normal s3://bucket-name or ARN s3://arn:aws:s3:::bucket-name
+            else:
+                self.bucket = details.url.hostname
+                self.access_point_name = None
 
             if url.username != '':
                 self.client_args['aws_access_key_id'] = url.username
@@ -127,10 +140,15 @@ class S3(Transfer):
         self.cwd = os.path.dirname(path)
         self.path = path.strip('/') + "/"
 
+        # when using Access Point, the AP name is already in self.bucket so remove it from the path
+        if self.access_point_name is not None:
+            if self.path.startswith(self.access_point_name + '/'):
+                self.path = self.path[len(self.access_point_name)+1 : ]
+            elif self.path == self.access_point_name:
+                self.path = ''
+
     def cd_forced(self, path):
-        logger.debug('sr_s3 cd %s', path)
-        self.cwd = os.path.dirname(path)
-        self.path = path.strip('/') + "/"
+        self.cd(path)
 
     def check_is_connected(self) -> bool:
         logger.debug("sr_s3 check_is_connected")
@@ -153,6 +171,7 @@ class S3(Transfer):
         self.connected = False
         self.client = None
         self.sendTo = None
+        self.access_point_name = None
         return
 
     def connect(self) -> bool:
@@ -172,8 +191,24 @@ class S3(Transfer):
                 response = self.client.head_bucket(Bucket=self.bucket)
                 exists = True
                 logger.debug('bucket exists: %s', response)
-            except botocore.exceptions.ClientError:
-                exists = False
+            except botocore.exceptions.ClientError as e:
+                status_code = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+                # 403 Forbidden means that we don't have permission to head_bucket, but the bucket
+                # may actually exist, and we might still be able to download files from it. If we
+                # get 403, assume the bucket exists and do not try to create it below.
+                if status_code == 403:
+                    logger.warning(f"Cannot determine if bucket {self.bucket} exists: {e}")
+                    # this response should give us the region
+                    if 'x-amz-bucket-region' in e.response.get("ResponseMetadata", {}).get("HTTPHeaders", ""):
+                        response = e.response
+                    exists = True
+                elif status_code == 404:
+                    logger.debug(f"Bucket {self.bucket} does not exist: {e}")
+                    exists = False
+                else:
+                    logger.warning(f"Unknown error when checking if bucket {self.bucket} exists: {e}")
+                    logger.debug("Exception details:", exc_info=True)
+                    exists = False
             
             # try to create the bucket if it doesn't exist
             if not exists:
@@ -193,6 +228,7 @@ class S3(Transfer):
                 except:
                     loc = 'Unknown Location'
                 logger.info(f"Connected to bucket {self.bucket} in {loc}")
+                self.connected = True
 
             return exists
 
@@ -217,7 +253,7 @@ class S3(Transfer):
             local_offset=0,
             length=0, exactLength=False) -> int:
         
-        logger.debug('sr_s3 get; self.path %s', self.path)
+        logger.debug('sr_s3 get; self.bucket: %s , self.path: %s', self.bucket, self.path)
 
         file_key = self.path + remote_file
         logger.debug('get s3://%s/%s to %s', self.bucket, file_key, local_file)
@@ -251,12 +287,13 @@ class S3(Transfer):
                     
                     entry = paramiko.SFTPAttributes()
 
-                    obj_metadata = self.client.head_object(Bucket=self.bucket, Key=obj['Key'])['Metadata']
-
-                    if self._Metadata_Key in obj_metadata:
-                        sr_metadata = json.loads(obj_metadata[self._Metadata_Key])
-                        entry.sr_mtime = sr_metadata['mtime']
-                        entry.sr_identity = sr_metadata['identity']
+                    # this is very slow and not needed most of the time, so it's disabled by default
+                    if getattr(self.o, 's3_get_sr3_metadata', False):
+                        obj_metadata = self.client.head_object(Bucket=self.bucket, Key=obj['Key'])['Metadata']
+                        if self._Metadata_Key in obj_metadata:
+                            sr_metadata = json.loads(obj_metadata[self._Metadata_Key])
+                            entry.sr_mtime = sr_metadata['mtime']
+                            entry.sr_identity = sr_metadata['identity']
                     
                     if 'LastModified' in obj:
                         t = obj["LastModified"].timestamp()

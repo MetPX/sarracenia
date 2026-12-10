@@ -17,7 +17,6 @@ default_options = {
     'randomize': False,
     'sumflg': 'sha512',
     'post_on_start': False,
-    'sleep': 5,
     'nodupe_ttl': 0
 }
 

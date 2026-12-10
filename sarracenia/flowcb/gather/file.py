@@ -505,7 +505,7 @@ class File(FlowCB):
         else:  ## partstr=i
             return bssetting
 
-    def wakeup(self, messages):
+    def wakeup(self):
         #logger.debug("wakeup")
 
         # FIXME: Tiny potential for events to be dropped during copy.
@@ -525,6 +525,7 @@ class File(FlowCB):
 
         # loop on all events
 
+        messages = []
         for key in self.cur_events:
             event_done=False
             event, src, dst = self.cur_events[key]
@@ -684,34 +685,42 @@ class File(FlowCB):
            before emitting any messages. Need to re-factor with iterator style so produce
            result in batch sized chunks incrementally.
         """
-        #logger.debug("%s run partflg=%s, sum=%s, nodupe_ttl=%s basis=%s pbd=%s" % \
-        #      ( self.o.component, self.o.partflg, self.o.sumflg, self.o.nodupe_ttl,
-        #        self.o.nodupe_basis, self.o.post_baseDir ))
-        #logger.debug("%s realpathPost=%s follow_links=%s force_polling=%s batch=%s"  % \
-        #      ( self.o.component, self.o.realpathPost, self.o.follow_symlinks, \
-        #        self.o.force_polling, self.o.batch ) )
-        #logger.info("%s len(self.queued_messages)=%d" % \
-        #     ( self.o.component, len(self.queued_messages) ) )
-
         pbd = self.o.post_baseDir
 
-        if len(self.queued_messages) > self.o.batch:
-            messages = self.queued_messages[0:self.o.batch]
-            self.queued_messages = self.queued_messages[self.o.batch:]
-            return (True, messages)
-
-        elif len(self.queued_messages) > 0:
-            messages = self.queued_messages
-            self.queued_messages = []
-
-            if self.o.sleep < 0:
-                return (True, messages)
-        else:
-            messages = []
-
         if self.primed:
-            return (True, self.wakeup(messages))
+            # Wakeup prior to batch logic to force batching in the worklist.
+            # ALWAYS add noticed files to self.queued_messages.
+            self.queued_messages.extend(self.wakeup())
 
+            #logger.debug("%s run partflg=%s, sum=%s, nodupe_ttl=%s basis=%s pbd=%s" % \
+            #      ( self.o.component, self.o.partflg, self.o.sumflg, self.o.nodupe_ttl,
+            #        self.o.nodupe_basis, self.o.post_baseDir ))
+            #logger.debug("%s realpathPost=%s follow_links=%s force_polling=%s batch=%s"  % \
+            #      ( self.o.component, self.o.realpathPost, self.o.follow_symlinks, \
+            #        self.o.force_polling, self.o.batch ) )
+            logger.debug("%s len(self.queued_messages)=%d" % \
+                        ( self.o.component, len(self.queued_messages) ) )
+
+            if len(self.queued_messages) > self.o.batch:
+                messages = self.queued_messages[0:self.o.batch]
+                self.queued_messages = self.queued_messages[self.o.batch:]
+                return (True, messages)
+
+            elif len(self.queued_messages) > 0:
+                messages = self.queued_messages
+                self.queued_messages = []
+
+                # Used to have a `self.o.sleep < 0` condition
+                # Removed it. Otherwise, remaining files from a batch in a watch configuration won't get added to the worklist.
+                return (True, messages)
+            else:
+                messages = []
+                return (True, messages)
+
+
+        # This portion of the code only gets executed at the start due to the `primed` variable
+        # being set
+        messages = []
         cwd = os.getcwd()
 
         for d in self.o.postpath:
