@@ -34,6 +34,7 @@ class PClean(FlowCB):
             'posted_by_shim',  # w: shim f63, 
             'posted_by_srpost_test2',  # w: subscribe ftp_f70
         ]  
+        logger.info("Harlink support included")
         self.all_fxx_hlink_dirs = [
             'downloaded_by_sub_amqp',  # (w)ritten by: subscribe amqp f30, (r)ead: watch/f50, poll/f62  
             'downloaded_by_sub_rabbitmqtt',  # w: subscribe mqtt f30
