@@ -367,9 +367,12 @@ class Moth():
         """
         logger.error("ack unimplemented")
 
-    def getNewMessage(self) -> sarracenia.Message:
+    def getNewMessage(self, wait_time=0.1) -> sarracenia.Message:
         """
-        If there is one new message available, return it. Otherwise return None. Do not block.
+        If there is one new message available, return it. Otherwise return None. Block for at most ``wait_time``.
+
+        Args:
+            wait_time (float): maximum time in seconds to wait for a new message.
 
         side effects:
             metrics.
@@ -380,14 +383,15 @@ class Moth():
         logger.error("getNewMessage unimplemented")
         return None
 
-    def newMessages(self) -> list:
+    def newMessages(self, wait_time=0.1) -> list:
         """
         If there are new messages available from the broker, return them, otherwise return None.
+        When message(s) are available, this routine returns immediately with a list of messages.
+        When no messages are available, this will wait for at most ``wait_time`` before returning None if there
+            are still no messages available.
 
-        On Success, this routine returns immediately (non-blocking) with either None, or a list of messages.
-
-        On failure, this routine blocks, and loops reconnecting to broker, until interaction with broker is successful.
-        
+        Args:
+            wait_time (float): maximum time in seconds to wait for a new message.
         """
         logger.error("NewMessages unimplemented")
         return []
