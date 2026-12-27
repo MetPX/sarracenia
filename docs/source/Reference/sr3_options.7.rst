@@ -2406,6 +2406,7 @@ timeout <interval> (default: 300)
 
 The **timeout** option, sets the number of seconds to wait before aborting a
 connection or download transfer (applied per buffer during transfer).
+For SFTP, this also sets the maximum time to wait for the SSH protocol banner.
 
 
 timezone <string> (default: UTC)

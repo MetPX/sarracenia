@@ -90,3 +90,28 @@ class Test_SftpConnectCleanup:
 
         for m in mock_ssh_instances:
             m.close.assert_called_once()
+
+
+@pytest.mark.parametrize("timeout", [5, 45])
+@pytest.mark.parametrize("use_password", [True, False])
+@patch('sarracenia.transfer.sftp.paramiko.SSHClient')
+def test_connect_uses_configured_banner_timeout(mock_ssh_class, use_password,
+                                               timeout, sftp_options):
+    sftp_options.timeout = timeout
+    _, details = sftp_options.credentials.get.return_value
+    if not use_password:
+        details.url.password = None
+        details.ssh_keyfile = 'test-key'
+
+    sftp = Sftp('sftp', sftp_options)
+    assert sftp.connect() is True
+
+    mock_ssh = mock_ssh_class.return_value
+    assert mock_ssh.connect.call_args.kwargs['timeout'] == timeout
+    assert mock_ssh.connect.call_args.kwargs['banner_timeout'] == timeout
+    if use_password:
+        assert mock_ssh.connect.call_args.kwargs['allow_agent'] is False
+        assert mock_ssh.connect.call_args.kwargs['look_for_keys'] is False
+    else:
+        assert mock_ssh.connect.call_args.kwargs['key_filename'] == 'test-key'
+    mock_ssh.open_sftp.return_value.get_channel.return_value.settimeout.assert_called_once_with(timeout)

@@ -219,11 +219,12 @@ class Sftp(Transfer):
             if self.password:
                 self.ssh.connect(self.host,self.port,self.user,self.password, \
                                  pkey=None,key_filename=self.ssh_keyfile,\
-                                 timeout=self.o.timeout,allow_agent=False,look_for_keys=False)
+                                 timeout=self.o.timeout,banner_timeout=self.o.timeout,
+                                 allow_agent=False,look_for_keys=False)
             else:
                 self.ssh.connect(self.host,self.port,self.user,self.password, \
                                  pkey=None,key_filename=self.ssh_keyfile,\
-                                 timeout=self.o.timeout)
+                                 timeout=self.o.timeout,banner_timeout=self.o.timeout)
 
             sftp = self.ssh.open_sftp()
 
