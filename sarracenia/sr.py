@@ -886,9 +886,11 @@ class sr_GlobalState:
                 if len( f"{c}/{cfg}" ) > self.cumulative_stats['flowNameWidth']:
                     self.cumulative_stats['flowNameWidth'] = len( f"{c}/{cfg}" ) 
 
-                if cfg not in self.states[c]:
+                # A log can outlive its state directory. _read_logs_dir()
+                # then creates an entry containing only logAge.
+                if 'instance_pids' not in self.states[c].get(cfg, {}):
                     logger.debug('no existing state files for %s/%s', c, cfg)
-                    self.states[c][cfg] = {}
+                    self.states[c].setdefault(cfg, {})
                     self.states[c][cfg]['instance_pids'] = {}
                     self.states[c][cfg]['queueName'] = None
                     self.states[c][cfg]['status'] = 'new'
