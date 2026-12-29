@@ -2958,6 +2958,8 @@ class sr_GlobalState:
             return
 
         synonyms = sarracenia.config.Config.synonyms
+        if component == 'sender':
+            synonyms = dict(synonyms, pb='post_broker')
         accept_all_seen=False
         post_broker_seen=False
         inflight_seen=False
@@ -3004,7 +3006,12 @@ class sr_GlobalState:
                         v3_cfg.write(input_line+"\n")
                         
 
-            if not inflight_seen and post_broker_seen and component in [ 'sarra', 'sender', 'subscribe' ]:
+            # An include may be shared by senders with different post_broker settings.
+            if (component == 'sender' and not v2_config_path.endswith('.inc')
+                    and not inflight_seen and not post_broker_seen):
+                v3_cfg.write(' \n#\n#v2 senders without post_broker defaulted to inflight .tmp instead of None.\n')
+                v3_cfg.write('inflight .tmp\n')
+            elif not inflight_seen and post_broker_seen and component in [ 'sarra', 'subscribe' ]:
                 v3_cfg.write(' \n#\n#sr3 inflight defaults to None, v2 defaulted to .tmp when post_broker set.\n')
                 v3_cfg.write('inflight .tmp\n')
                 

@@ -681,6 +681,29 @@ def test_enable_and_disable_use_statehost_directory(tmp_path):
     assert marker.exists()
     assert marker.read_text()
 
+
+@pytest.mark.parametrize("filename, options, expected", [
+    ("test.conf", "broker amqp://user@example.org/\n", ["inflight .tmp"]),
+    ("test.conf", "post_broker amqp://user@example.org/\n", ["post_broker amqp://user@example.org/"]),
+    ("test.conf", "pb amqp://user@example.org/\n", ["post_broker amqp://user@example.org/"]),
+    ("test.conf", "inflight .part\n", ["inflight .part"]),
+    ("test.conf", "lock .part\n", ["inflight .part"]),
+    ("test.conf", "post_broker amqp://user@example.org/\ninflight None\n",
+     ["post_broker amqp://user@example.org/", "inflight None"]),
+    ("test.inc", "exchange xs_test\n", []),
+])
+def test_convert_sender_inflight(tmp_path, filename, options, expected):
+    source = tmp_path / "sarra" / "sender" / filename
+    source.parent.mkdir(parents=True)
+    source.write_text(options)
+    sr = _make_global_state(tmp_path / "sr3", ["sender"])
+
+    sr.convert1("sender/test")
+
+    converted = (tmp_path / "sr3" / "sender" / filename).read_text().splitlines()
+    assert [line for line in converted if line.startswith(("inflight ", "post_broker ", "pb ", "lock "))] == expected
+
+
 # =========================================================================== #
 # ============================== End of Tests =============================== #
 # =========================================================================== #
