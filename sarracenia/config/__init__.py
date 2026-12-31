@@ -232,9 +232,9 @@ convert_to_v3 = {
     'plugin': {
         'msg_fdelay': ['callback', 'filter.fdelay'],
         'msg_pclean_f90':
-        ['callback', 'filter.pclean_f90.PClean_F90'],
+        ['callback', 'pclean_f90.PClean_F90'],
         'msg_pclean_f92':
-        ['callback', 'filter.pclean_f92.PClean_F92'],
+        ['callback', 'pclean_f92.PClean_F92'],
         'accel_wget': ['continue'],
         'accel_scp': ['continue'],
         'accel_cp': ['continue'],
