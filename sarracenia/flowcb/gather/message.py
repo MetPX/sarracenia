@@ -34,6 +34,18 @@ class Message(FlowCB):
         else:
             logger.critical('missing required subscription specification')
 
+        # poll's primary message source is polling, not from a broker, so don't block
+        if getattr(self.o, 'component', 'unknown') == 'poll':
+            self.wait_time = 0.1
+        # divide wait time between each consumer
+        # TODO: this isn't ideal... one consumer still blocks another for a while
+        elif len(self.consumers) > 1:
+            self.wait_time = self.o.sleepMax / len(self.consumers)
+        # one consumer
+        else:
+            self.wait_time = self.o.sleepMax
+
+
     def gather(self, messageCountMax) -> list:
         """
            return:
@@ -48,7 +60,7 @@ class Message(FlowCB):
         for i, c in enumerate(self.consumers):
             if hasattr(c,'newMessages'):
                 found_consumer=True
-                messages.extend(c.newMessages())
+                messages.extend(c.newMessages(wait_time=self.wait_time))
             else:
                 logger.warning( f'not connected. Trying to connect to {self.o.broker}')
                 od = sarracenia.moth.default_options()

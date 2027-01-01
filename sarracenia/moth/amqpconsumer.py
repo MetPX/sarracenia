@@ -90,8 +90,11 @@ class AMQPConsumer(AMQP):
             logger.warning(f"active consumer tag {self._active_consumer_tag} is different than " + 
                            f"requested consumer tag {self._request_consumer_tag}")
 
-    def getNewMessage(self) -> sarracenia.Message:
-        """ Mostly a copy of moth.amqp.AMQP's getNewMessage.
+    def getNewMessage(self, wait_time=0.1) -> sarracenia.Message:
+        """ Mostly a copy of moth.amqp.AMQP's getNewMessage, except AMQP Consumer uses basic.consume
+            and the broker pushes messages to the consumer (instead of polling with basic.get).
+            Args:
+                wait_time (float): maximum time in seconds to wait for a new message.
         """
 
         if not self.is_subscriber:  #build_consumer
@@ -105,15 +108,16 @@ class AMQPConsumer(AMQP):
             if not self.connection:
                 return None
 
-            # trigger incoming event processing
-            try:
-                self.connection.drain_events(timeout=0.1) # TODO configurable timeout?
-            except TimeoutError:
-                pass
-            # In newer Python versions, socket.timeout is "a deprecated alias of TimeoutError", but it's not on
-            # older versions (3.6) and needs to be handled separately
-            except socket.timeout:
-                pass
+            # trigger incoming event processing when we don't already have messages waiting to be processed
+            if self._raw_msg_q.qsize() <= 0:
+                try:
+                    self.connection.drain_events(timeout=wait_time)
+                except TimeoutError:
+                    pass
+                # In newer Python versions, socket.timeout is "a deprecated alias of TimeoutError", but it's not on
+                # older versions (3.6) and needs to be handled separately
+                except socket.timeout:
+                    pass
 
             try:
                 # don't block waiting for the queue to be available, better to just try again later

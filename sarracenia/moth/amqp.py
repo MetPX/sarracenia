@@ -569,19 +569,23 @@ class AMQP(Moth):
             logger.error( f"failed to {str(s['broker'])} with {err}" )
             logger.debug('Exception details: ', exc_info=True)
 
-    def newMessages(self) -> list:
-
+    def newMessages(self, wait_time=0.1) -> list:
+        """ Args:
+                wait_time (float): maximum time in seconds to wait for a new message.
+        """
         if not self.is_subscriber:  #build_consumer
             logger.error("getting from a publisher")
             return []
 
         ml = []
-        m = self.getNewMessage()
+        m = self.getNewMessage(wait_time=wait_time)
         if m is not None:
             fetched = 1
             ml.append(m)
             while fetched < self.o['batch']:
-                m = self.getNewMessage()
+                # using a short wait time here, if we have *some* messages already, no need
+                # to wait a long time to get a full batch, just return what we already have.
+                m = self.getNewMessage(wait_time=0.01)
                 if m is None:
                     break
                 ml.append(m)
@@ -589,7 +593,11 @@ class AMQP(Moth):
 
         return ml
 
-    def getNewMessage(self) -> sarracenia.Message:
+    def getNewMessage(self, wait_time=0.1) -> sarracenia.Message:
+        """ Retrieve a new message using AMQP basic.get (polling for messages one at a time).
+            Args:
+                wait_time (float): ignored for basic.get.
+        """
 
         if not self.is_subscriber:  #build_consumer
             logger.error("getting from a publisher")
