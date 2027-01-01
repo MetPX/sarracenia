@@ -105,6 +105,9 @@ class sr_GlobalState:
                routines that start with clean do...
           
     """
+
+    stop_wait_max = 30  # seconds sr3 stop waits after SIGTERM, and again after SIGKILL
+
     def _find_component_path(self, c):
         """
             return the string to be used to run a component in Popen.
@@ -2205,7 +2208,88 @@ class sr_GlobalState:
             (outs, errs) = p.communicate()
             print(outs.decode('utf8'))
 
- 
+    def _stop_pids(self, pids, kill=True, max_wait=10) -> tuple:
+        """ Stop processes: SIGTERM, wait with exponential backoff, then optionally SIGKILL.
+
+            pids: iterable of pids to stop. A pid whose start time differs from the one recorded in
+                  self.procs has been reused by another process, and is left alone.
+            kill: when True, send SIGKILL to pids still running after max_wait seconds,
+                  and wait up to max_wait again for them to exit. When False, give up after max_wait.
+            max_wait: seconds to wait after SIGTERM (and again after SIGKILL).
+
+            return (stopped, killed, survivors), three sets of pids:
+                stopped:   exited after SIGTERM.
+                killed:    had to be sent SIGKILL, and exited.
+                survivors: still running at the end (kill=False after SIGTERM, or kill=True and
+                           SIGKILL did not work, or the process could not be signalled.)
+
+            Cleaning up state left by killed processes (pid files, etc...) is up to the caller.
+        """
+        stopped = set()
+        killed = set()
+        survivors = set()
+        running = {}
+
+        for pid in set(pids):
+            try:
+                proc = psutil.Process(pid)
+                if (pid in self.procs) and (proc.create_time() != self.procs[pid]['create_time']):
+                    logger.debug('pid %s was reused by another process, not stopping it', pid)
+                    continue
+                running[pid] = proc
+            except psutil.NoSuchProcess:
+                stopped.add(pid)
+            except psutil.Error as ex:
+                logger.error('cannot examine pid %s: %s', pid, ex)
+                survivors.add(pid)
+
+        def _wait(procs) -> set:
+            """ return the subset of procs still running after max_wait seconds."""
+            deadline = time.monotonic() + max_wait
+            delay = 0.05
+            pending = dict(procs)
+            while pending:
+                for pid, proc in list(pending.items()):
+                    try:
+                        if (not proc.is_running()) or proc.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                            del pending[pid]
+                    except psutil.NoSuchProcess:
+                        del pending[pid]
+                    except psutil.Error as ex:
+                        logger.error('cannot confirm pid %s exited: %s', pid, ex)
+                if not pending or time.monotonic() >= deadline:
+                    break
+                time.sleep(min(delay, max(0, deadline - time.monotonic())))
+                delay = min(delay * 2, 1)
+            return pending
+
+        def _signal(procs, sig) -> dict:
+            """ return the procs that were signalled."""
+            sent = {}
+            for pid, proc in procs.items():
+                try:
+                    proc.send_signal(sig)
+                    sent[pid] = proc
+                except psutil.NoSuchProcess:
+                    pass
+                except psutil.Error as ex:
+                    logger.error('cannot send signal %s to pid %s: %s', sig, pid, ex)
+                    survivors.add(pid)
+            return sent
+
+        termed = _signal(running, signal.SIGTERM)
+        remaining = _wait(termed)
+        stopped |= set(termed) - set(remaining)
+
+        if kill and remaining:
+            for pid in remaining:
+                logger.warning('pid %s did not stop after SIGTERM, sending SIGKILL', pid)
+            sent = _signal(remaining, signal.SIGKILL)
+            remaining = _wait(sent)
+            killed |= set(sent) - set(remaining)
+
+        survivors |= set(remaining)
+        return (stopped, killed, survivors)
 
     def sanity(self):
         """ Run sanity by finding and starting missing instances
@@ -2244,13 +2328,26 @@ class sr_GlobalState:
                     kill_hung.append(  kill_pid )
                     pcount += 1
         
-        if (len(kill_hung) > 0) and not self.options.dry_run :
-            print('killing hung processes... (no point in SIGTERM if it is hung)')
-            for pid in kill_hung:
-                signal_pid(pid, signal.SIGKILL)
-            time.sleep(5)
+        # Hung processes and strays are stopped with SIGTERM, then SIGKILL, before any replacement is
+        # started: a process shutting down deletes the pid files, which by then belong to its replacement.
+        to_stop = set(kill_hung) | set(self.strays)
+        for pid in kill_hung:
+            print( f"hung pid: {pid}, stopping it" )
+        for pid in self.strays:
+            print( f"pid: {pid} \"{self.strays[pid]}\"  does not match any configured instance, stopping it" )
+
+        if to_stop and not self.options.dry_run:
+            (stopped, killed, survivors) = self._stop_pids(to_stop, kill=True)
+            if killed:
+                logger.info(f"had to use SIGKILL on pids: {sorted(killed)}")
+            if survivors:
+                logger.error(f"pids still running: {sorted(survivors)}, not starting replacements")
+                self._tag_sanity(ending=True)
+                return
             # next step should identify the missing instances and start them up.
             self._read_procs()
+        elif not to_stop:
+            logger.info('no stray or hung processes found')
 
         if pcount != 0:
             self._find_missing_instances()
@@ -2270,15 +2367,6 @@ class sr_GlobalState:
             logger.info('no missing processes found')
 
  
-        if len(self.strays) > 0:
-            print('killing strays...')
-            for pid in self.strays:
-                print( f"pid: {pid} \"{self.strays[pid]}\"  does not match any configured instance, sending it TERM" )
-                if not self.options.dry_run:
-                    signal_pid(pid, signal.SIGTERM)
-        else:
-            logger.info('no stray processes found')
-
         #It is enough to have it *features* not needed in sanity.
         #for l in sarracenia.features.keys():
         #    if not sarracenia.features[l]['present']:
@@ -2468,12 +2556,11 @@ class sr_GlobalState:
         print('sending SIGTERM ', end='', flush=True)
         pcount = 0
         fg_instances = set()
-        pids_signalled=set([])
+        pids_to_stop = set()
 
         for pid in self.strays:
             print( f"pid: {pid} \"{self.strays[pid]}\" does not match any configured instance, killing" )
-            signal_pid(pid, signal.SIGTERM)
-            pids_signalled |= set([pid])
+            pids_to_stop.add(pid)
 
         for f in self.filtered_configurations:
             (c, cfg) = f.split(os.sep)
@@ -2491,15 +2578,12 @@ class sr_GlobalState:
                     self._tag_progress( c, cfg, 'shutdown', ending=False )
 
                 for i in self.states[c][cfg]['instance_pids']:
-                    #print( "for %s/%s - %s signal_pid( %s, SIGTERM )" % \
-                    #    ( c, cfg, i, self.states[c][cfg]['instance_pids'][i] ) )
                     p=self.states[c][cfg]['instance_pids'][i]
                     if p in self.procs:
                         if self.options.dry_run:
                             print( f"kill -TERM {p} # {c}/{cfg}[{i}] " )
                         else:
-                            signal_pid( p, signal.SIGTERM )
-                            pids_signalled |= set([p])
+                            pids_to_stop.add(p)
                             print('.', end='', flush=True)
                         pcount += 1
 
@@ -2508,77 +2592,15 @@ class sr_GlobalState:
             print('dry_run assumes everything works the first time')
             return 0
 
-        attempts = 0
-        attempts_max = 5
-        now = time.time()
+        # SIGTERM, wait with exponential backoff, then SIGKILL whatever is left.
+        print( f"Waiting up to {self.stop_wait_max} sec. for {len(pids_to_stop)} processes to stop" )
+        (stopped, killed, survivors) = self._stop_pids(pids_to_stop, kill=True, max_wait=self.stop_wait_max)
 
-        running_pids = len(pids_signalled)
-        while attempts < attempts_max:
-            for pid in self.procs:
-                if (not self.procs[pid]['claimed']) and (
-                    (now - self.procs[pid]['create_time']) > 50 and pid not in pids_signalled):
-                    print( f"pid: {pid} \"{' '.join(self.procs[pid]['cmdline'])}\" does not match any configured instance, sending it TERM" )
-                    signal_pid(pid, signal.SIGTERM)
-                    pids_signalled |= set([pid])
+        if killed:
+            print('had to use SIGKILL on:')
+            for p in sorted(killed):
+                print( f"\t{p}: \"{' '.join(self.procs[p]['cmdline']) if p in self.procs else ''}\"" )
 
-            ttw = 1 << attempts
-            print( f"Waiting {ttw} sec. to check if {running_pids} processes stopped (try: {attempts})" )
-            time.sleep(ttw)
-            # update to reflect killed processes.
-            self._read_procs()
-            self._find_missing_instances()
-            self._clean_missing_proc_state()
-            self._read_states()
-            self._resolve()
-
-            running_pids = 0
-            for f in self.filtered_configurations:
-                (c, cfg) = f.split(os.sep)
-                # exclude foreground instances unless --dangerWillRobinson specified
-                if (not self.options.dangerWillRobinson) and self._cfg_running_foreground(c, cfg):
-                    fg_instances.add(f"{c}/{cfg}")
-                    continue
-                running_pids += len(self.states[c][cfg]['instance_pids'])
-
-            if (running_pids == 0) and len(self.strays)==0:
-                for f in self.filtered_configurations:
-                    (c, cfg) = f.split(os.sep)
-                    # exclude foreground instances unless --dangerWillRobinson specified
-                    if (not self.options.dangerWillRobinson) and self._cfg_running_foreground(c, cfg):
-                        continue
-                    self._tag_progress( c, cfg, 'shutdown', ending=True )
-                print('All stopped after try %d' % attempts)
-                if len(fg_instances) > 0:
-                    print(f"Foreground instances {fg_instances} are running and were not stopped.")
-                    print("Use --dangerWillRobinson=1 to force stop foreground instances with sr3 stop.")
-                return 0
-            attempts += 1
-
-        print('doing SIGKILL this time')
-        
-        for f in self.filtered_configurations:
-            (c, cfg) = f.split(os.sep)
-            # exclude foreground instances unless --dangerWillRobinson specified
-            if (not self.options.dangerWillRobinson) and self._cfg_running_foreground(c, cfg):
-                fg_instances.add(f"{c}/{cfg}")
-                continue
-            if self.configs[c][cfg]['status'] in self.status_active:
-                for i in self.states[c][cfg]['instance_pids']:
-                    if self.states[c][cfg]['instance_pids'][i] in self.procs:
-                        p=self.states[c][cfg]['instance_pids'][i]
-                        print( f"signal_pid( {p} \"{' '.join(self.procs[p]['cmdline'])}\", SIGKILL )")
-                        signal_pid(p, signal.SIGKILL)
-                        pids_signalled |= set([p])
-                        print('.', end='')
-
-        for pid in self.strays:
-            print( f"pid: {pid} \"{self.strays[pid]}\" does not match any configured instance, killing" )
-            signal_pid(pid, signal.SIGKILL)
-            pids_signalled |= set([pid])
-
-        print('Done')
-        print('Waiting again...')
-        time.sleep(10)
         self._read_procs()
         self._find_missing_instances()
         self._clean_missing_proc_state()
@@ -2598,24 +2620,21 @@ class sr_GlobalState:
 
             self._tag_progress( c, cfg, 'shutdown', ending=True )
 
-        if len(self.procs) == 0:
-            print('All stopped after KILL')
-            if len(fg_instances) > 0:
-                print(f"Foreground instances {fg_instances} are running and were not stopped.")
-                print("Use --dangerWillRobinson=1 to force stop foreground instances with sr3 stop.")
+        if len(fg_instances) > 0:
+            print(f"Foreground instances {fg_instances} are running and were not stopped.")
+            print("Use --dangerWillRobinson=1 to force stop foreground instances with sr3 stop.")
+
+        if len(survivors) == 0:
+            print('All stopped after KILL' if killed else 'All stopped')
             return 0
-        else:
-            print('not responding to SIGKILL:')
-            for p in self.procs:
-                # exclude foreground instances from printing unless --dangerWillRobinson specified
-                if p in pids_signalled:
-                    if not self._pid_running_foreground(p): 
-                         print( f"\t{p}: \"{' '.join(self.procs[p]['cmdline'])}\"" )
-                    elif self.options.dangerWillRobinson: 
-                         print( f"\tforeground {p}: \"{' '.join(self.procs[p]['cmdline'])}\"" )
-                else:
-                    logger.debug('\tdid not even try to kill: %s: "%s"', p, ' '.join(self.procs[p]['cmdline']))
-            return 1
+
+        print('not responding to SIGKILL:')
+        for p in sorted(survivors):
+            if p in self.procs and not self._pid_running_foreground(p):
+                print( f"\t{p}: \"{' '.join(self.procs[p]['cmdline'])}\"" )
+            elif p in self.procs and self.options.dangerWillRobinson:
+                print( f"\tforeground {p}: \"{' '.join(self.procs[p]['cmdline'])}\"" )
+        return 1
 
     def dump(self): 
         """ Printing all running processes, configs, states
